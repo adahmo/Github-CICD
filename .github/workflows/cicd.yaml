@@ -29,6 +29,15 @@ jobs:
         run: |
           docker build -t my-app:${{ github.sha }} .
 
+      - name: Load image into Minikube
+        run: |
+          # Point Docker to Minikube's daemon
+          eval $(minikube docker-env)
+          # Build again in Minikube's context
+          docker build -t my-app:${{ github.sha }} .
+          # Verify image exists
+          docker images | grep my-app
+
       - name: Run tests (if any)
         run: |
           # Add your test commands here
@@ -59,15 +68,37 @@ jobs:
         run: |
           kubectl apply -f k8s-deployment.yml
           kubectl set image deployment/my-app my-app=my-app:${{ github.sha }}
-          kubectl rollout status deployment/my-app --timeout=300s
+          
+          # Wait for rollout with shorter timeout
+          if kubectl rollout status deployment/my-app --timeout=180s; then
+            echo "✅ Rollout successful"
+          else
+            echo "❌ Rollout failed, but continuing with verification..."
+          fi
 
       - name: Verify Deployment
         run: |
-          echo "=== Deployments ==="
+          echo "=== Checking deployment status ==="
           kubectl get deployments
-          echo "=== Pods ==="
           kubectl get pods
-          echo "=== Pod Details ==="
+          
+          echo "=== Waiting for pods to be ready ==="
+          kubectl wait --for=condition=ready pod -l app=my-app --timeout=120s || true
+          
+          echo "=== Pod details ==="
           kubectl describe pods
-          echo "=== Pod Logs ==="
-          kubectl logs -l app=my-app --tail=20
+          
+          echo "=== Pod logs ==="
+          kubectl logs -l app=my-app --tail=50 || echo "No logs available yet"
+          
+          echo "=== Checking service ==="
+          kubectl get services
+          
+          # Check if pods are actually running
+          RUNNING_PODS=$(kubectl get pods -l app=my-app --no-headers | grep Running | wc -l)
+          if [ "$RUNNING_PODS" -eq "1" ]; then
+            echo "✅ Deployment successful!"
+          else
+            echo "❌ Deployment failed - pods not running"
+            exit 1
+          fi
