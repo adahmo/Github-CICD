@@ -27,16 +27,37 @@ jobs:
 
       - name: Build Docker image
         run: |
-          docker build -t my-app:${{ github.sha }} .
+          echo "=== Building Docker image ==="
+          docker --version
+          ls -la
+          
+          # Replace build SHA in index.html
+          sed -i "s|<!-- Will be replaced by CI/CD -->|${{ github.sha }}|g" index.html
+          
+          # Build with verbose output
+          if docker build -t my-app:${{ github.sha }} . --progress=plain; then
+            echo "✅ Docker build successful"
+            docker images | grep my-app
+          else
+            echo "❌ Docker build failed"
+            exit 1
+          fi
 
       - name: Load image into Minikube
         run: |
+          echo "=== Loading image into Minikube ==="
           # Point Docker to Minikube's daemon
           eval $(minikube docker-env)
+          
           # Build again in Minikube's context
-          docker build -t my-app:${{ github.sha }} .
-          # Verify image exists
-          docker images | grep my-app
+          if docker build -t my-app:${{ github.sha }} . --progress=plain; then
+            echo "✅ Image loaded into Minikube"
+            # Verify image exists
+            docker images | grep my-app
+          else
+            echo "❌ Failed to load image into Minikube"
+            exit 1
+          fi
 
       - name: Run tests (if any)
         run: |
