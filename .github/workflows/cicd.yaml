@@ -31,8 +31,23 @@ jobs:
           docker --version
           ls -la
           
-          # Replace build SHA in index.html
-          sed -i "s|<!-- Will be replaced by CI/CD -->|${{ github.sha }}|g" index.html
+          # Create index.html if it doesn't exist
+          if [ ! -f index.html ]; then
+            echo "Creating index.html..."
+            cat > index.html << EOF
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <title>My App</title>
+          </head>
+          <body>
+              <h1>Hello from Kubernetes!</h1>
+              <p>This is a simple web application deployed via CI/CD.</p>
+              <p>Build SHA: ${{ github.sha }}</p>
+          </body>
+          </html>
+          EOF
+          fi
           
           # Build with verbose output
           if docker build -t my-app:${{ github.sha }} . --progress=plain; then
