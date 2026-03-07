@@ -61,16 +61,30 @@ jobs:
       - name: Load image into Minikube
         run: |
           echo "=== Loading image into Minikube ==="
-          # Point Docker to Minikube's daemon
+          
+          # Check Minikube status
+          echo "Checking Minikube status..."
+          minikube status || true
+          
+          # Wait a moment for Minikube to fully start
+          sleep 10
+          
+          # Configure Docker to use Minikube's Docker daemon
+          echo "Configuring Docker to use Minikube..."
           eval $(minikube docker-env)
           
-          # Build again in Minikube's context
+          # Verify Docker connection
+          docker info || exit 1
+          
+          # Build image in Minikube's Docker
+          echo "Building image in Minikube context..."
           if docker build -t my-app:${{ github.sha }} . --progress=plain; then
             echo "✅ Image loaded into Minikube"
             # Verify image exists
-            docker images | grep my-app
+            docker images | grep my-app || exit 1
           else
             echo "❌ Failed to load image into Minikube"
+            docker images
             exit 1
           fi
 
