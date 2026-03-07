@@ -58,36 +58,6 @@ jobs:
             exit 1
           fi
 
-      - name: Load image into Minikube
-        run: |
-          echo "=== Loading image into Minikube ==="
-          
-          # Check Minikube status
-          echo "Checking Minikube status..."
-          minikube status || true
-          
-          # Wait a moment for Minikube to fully start
-          sleep 10
-          
-          # Configure Docker to use Minikube's Docker daemon
-          echo "Configuring Docker to use Minikube..."
-          eval $(minikube docker-env)
-          
-          # Verify Docker connection
-          docker info || exit 1
-          
-          # Build image in Minikube's Docker
-          echo "Building image in Minikube context..."
-          if docker build -t my-app:${{ github.sha }} . --progress=plain; then
-            echo "✅ Image loaded into Minikube"
-            # Verify image exists
-            docker images | grep my-app || exit 1
-          else
-            echo "❌ Failed to load image into Minikube"
-            docker images
-            exit 1
-          fi
-
       - name: Run tests (if any)
         run: |
           # Add your test commands here
@@ -103,16 +73,56 @@ jobs:
 
       - name: Setup Minikube
         run: |
+          echo "=== Setting up Minikube ==="
+          
           # Install kubectl
+          echo "Installing kubectl..."
           curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
           sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+          kubectl version --client
           
           # Install Minikube
+          echo "Installing Minikube..."
           curl -LO https://github.com/kubernetes/minikube/releases/latest/download/minikube-linux-amd64
           sudo install minikube-linux-amd64 /usr/local/bin/minikube
+          minikube version
           
           # Start Minikube
+          echo "Starting Minikube..."
           minikube start --driver=docker
+          
+          # Wait for Minikube to be ready
+          echo "Waiting for Minikube to be ready..."
+          sleep 15
+          kubectl cluster-info
+          minikube status
+
+      - name: Load Docker image to Minikube
+        run: |
+          echo "=== Loading image into Minikube ==="
+          
+          # Configure Docker to use Minikube's Docker daemon
+          eval $(minikube docker-env)
+          
+          # Create index.html
+          cat > index.html << EOF
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <title>My App</title>
+          </head>
+          <body>
+              <h1>Hello from Kubernetes!</h1>
+              <p>This is a simple web application deployed via CI/CD.</p>
+              <p>Build SHA: ${{ github.sha }}</p>
+          </body>
+          </html>
+          EOF
+          
+          # Build image in Minikube's Docker
+          echo "Building image in Minikube context..."
+          docker build -t my-app:${{ github.sha }} .
+          docker images | grep my-app
 
       - name: Deploy to Kubernetes
         run: |
