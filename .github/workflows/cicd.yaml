@@ -122,42 +122,59 @@ jobs:
           # Build image in Minikube's Docker
           echo "Building image in Minikube context..."
           docker build -t my-app:${{ github.sha }} .
+          docker build -t my-app:latest .
+          
+          # Verify images
+          echo "=== Docker images in Minikube ==="
           docker images | grep my-app
 
       - name: Deploy to Kubernetes
         run: |
+          echo "=== Deploying to Kubernetes ==="
           kubectl apply -f k8s-deployment.yml
-          kubectl set image deployment/my-app my-app=my-app:${{ github.sha }}
           
-          # Wait for rollout with shorter timeout
+          # Update image to the newly built one
+          kubectl set image deployment/my-app my-app=my-app:latest --record
+          
+          # Wait for deployment
+          echo "Waiting for deployment to complete..."
           if kubectl rollout status deployment/my-app --timeout=180s; then
             echo "✅ Rollout successful"
           else
-            echo "❌ Rollout failed, but continuing with verification..."
+            echo "⚠️  Rollout timeout - checking pod status..."
+            kubectl describe deployment my-app
+            kubectl describe pods -l app=my-app
           fi
 
       - name: Verify Deployment
         run: |
           echo "=== Checking deployment status ==="
           kubectl get deployments
-          kubectl get pods
+          kubectl get pods -o wide
           
           echo "=== Waiting for pods to be ready ==="
+          sleep 10
           kubectl wait --for=condition=ready pod -l app=my-app --timeout=120s || true
           
           echo "=== Pod details ==="
-          kubectl describe pods
+          kubectl describe pods -l app=my-app
           
           echo "=== Pod logs ==="
-          kubectl logs -l app=my-app --tail=50 || echo "No logs available yet"
+          kubectl logs -l app=my-app --tail=100 || echo "No logs available"
           
           echo "=== Checking service ==="
           kubectl get services
           
           # Check if pods are actually running
+          echo "=== Checking pod status ==="
+          kubectl get pods -l app=my-app
           RUNNING_PODS=$(kubectl get pods -l app=my-app --no-headers | grep Running | wc -l)
-          if [ "$RUNNING_PODS" -eq "1" ]; then
-            echo "✅ Deployment successful!"
+          
+          if [ "$RUNNING_PODS" -ge "1" ]; then
+            echo "✅ Deployment successful! $RUNNING_PODS pod(s) running"
+            echo ""
+            echo "=== Access your application ==="
+            minikube service my-app-service --url || echo "Service URL not available yet"
           else
             echo "❌ Deployment failed - pods not running"
             exit 1
